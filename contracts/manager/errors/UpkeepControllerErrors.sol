@@ -9,4 +9,5 @@ abstract contract UpkeepControllerErrors {
     error KeeperConfigFrozen();
     error KeeperDisabled();
     error ConditionsNotMet();
+    error DemandCheckTimeZero();
 }

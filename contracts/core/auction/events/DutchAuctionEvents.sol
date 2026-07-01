@@ -24,5 +24,6 @@ abstract contract DutchAuctionEvents {
     event WhitelistCIDSet(string cid);
     event LBPLaunched(address indexed tokenRecipient, address indexed stableRecipient, uint256 tokenAmount, uint256 stableAmount);
     event VestingUpdated(uint256 vestingStart, uint256 vestingDuration);
+    event BonusReserveUpdated(uint256 additionalReserve, uint256 totalReserve);
     event TokensReturned(address indexed owner, uint256 amount);
 }

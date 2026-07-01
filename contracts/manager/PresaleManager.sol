@@ -223,7 +223,7 @@ contract PresaleManager is Ownable, IPresaleManager, IAutomationCompatible, Pres
         record.clearingPrice = auction.clearingPrice();
         record.tokensSold = auction.tokensSold();
         record.totalRaised = auction.totalRaised();
-        record.unsoldTokens = auction.tokensForSale() - auction.tokensSold();
+        record.unsoldTokens = record.tokensForSale - record.tokensSold;
 
         emit AuctionFinalized(
             auctionAddress,

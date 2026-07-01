@@ -66,6 +66,7 @@ contract TokenVestingEscrow is ReentrancyGuard, Ownable, TokenVestingEscrowEvent
         if (to == address(0)) revert ToZero();
         if (erc20 == address(token)) revert RescueSaleToken();
         SafeERC20.safeTransfer(IERC20(erc20), to, amount);
+        emit ERC20Rescued(erc20, to, amount);
     }
 
     function _claim(address user) internal {

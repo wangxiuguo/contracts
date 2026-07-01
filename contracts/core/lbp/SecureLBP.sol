@@ -148,7 +148,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
 
     // basis points: 10000 == 100%
     uint256 public initialFeeBP;        // Set via configureFee() using preset enum
-    uint256 public finalFeeBP = 100;    // 1% final fee (constant, not configurable via preset)
+    uint256 public constant finalFeeBP = 100;    // 1% final fee
     uint256 public feeDecayDuration;    // Duration in seconds for fee decay window (set via configureFee())
     uint256 public totalEthRaised;      // aggregate ETH supplied by bidders (gross, before fees)
     uint256 public feesAccumulated;     // total manager/oracle fees retained
@@ -235,7 +235,6 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
             presaleManager = IPresaleManager(_presaleManager);
             auction = _auction;
         }
-        transferOwnership(msg.sender);
     }
 
 
@@ -245,7 +244,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         if (address(oracle) != address(0) && address(pool) != address(0)) {
             try oracle.pausedUntilForPool(address(pool)) returns (uint256 pausedUntil_) {
                 pausedUntil = pausedUntil_;
-                if (pausedUntil_ > 0) {
+                if (pausedUntil_ > 0 && pausedUntil_ != lastPausedUntil) {
                     lastPausedUntil = pausedUntil_;
                 }
             } catch {}
@@ -290,6 +289,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         if (presaleManager_ == address(0) || auction_ == address(0)) revert ZeroContext();
         presaleManager = IPresaleManager(presaleManager_);
         auction = auction_;
+        emit PresaleContextConfigured(presaleManager_, auction_);
     }
 
     // ============ AUCTION INIT FROM DUTCH ============
@@ -310,7 +310,6 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         );
 
         // Approve and add liquidity
-        token.safeApprove(address(newPool), 0);
         token.safeApprove(address(newPool), tokenAmount);
         newPool.addLiquidity{value: msg.value}(tokenAmount);
 
@@ -328,12 +327,12 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         if (block.timestamp < startTime || block.timestamp > endTime) revert OutsideBidWindow();
         if (msg.value == 0) revert ZeroBid();
 
-        _updateVolatilityCheckpoint();
+        uint256 cachedPrice = _updateVolatilityCheckpoint();
 
         uint256 newContribution = totalContributed[msg.sender] + msg.value;
         if (newContribution > maxContributionPerAddress) revert ContributionCapExceeded();
 
-        uint256 feeBP = _currentFeeBP();
+        uint256 feeBP = _currentFeeBPWithPrice(cachedPrice);
         uint256 fee = (msg.value * feeBP) / BP_SCALE;
         uint256 netValue = msg.value - fee;
         if (netValue == 0) revert NetValueZero();
@@ -381,14 +380,18 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         initialFeeBP = _mapInitialFeePresetToBP(initialFeePreset);
         feeDecayDuration = _mapFeeDecayDurationPresetToSeconds(decayDurationPreset);
         feeConfigured = true;
+        emit FeeConfigured(initialFeeBP, feeDecayDuration);
     }
 
     /// @notice Returns the current fee in basis points.
     function _currentFeeBP() internal view returns (uint256) {
+        return _currentFeeBPWithPrice(_getLbpSpotPrice());
+    }
+
+    function _currentFeeBPWithPrice(uint256 cachedPrice) internal view returns (uint256) {
         if (address(oracle) != address(0) && address(pool) != address(0)) {
             try oracle.isPaused(address(pool)) returns (bool paused) {
                 if (paused) {
-                    // Oracle has paused trading - use oracle fee (maxFeeBP)
                     try oracle.viewAdaptiveFee(address(pool)) returns (uint256 oracleFeeBP) {
                         if (oracleFeeBP > BP_SCALE) return BP_SCALE;
                         return oracleFeeBP;
@@ -401,7 +404,6 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
 
         uint256 baseFeeBP;
         
-        // Before start time: return initial fee
         if (block.timestamp <= startTime) {
             baseFeeBP = initialFeeBP;
         } else {
@@ -419,7 +421,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
                 }
             }
         }
-        uint256 volatilityFeeBP = _computeVolatilityFee();
+        uint256 volatilityFeeBP = _computeVolatilityFeeWithPrice(cachedPrice);
 
         uint256 postPauseDecayFeeBP = _computePostPauseDecayFee();
 
@@ -431,6 +433,10 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
     
     /// @notice Computes volatility-based adaptive fee based on short-term price changes
     function _computeVolatilityFee() internal view returns (uint256) {
+        return _computeVolatilityFeeWithPrice(_getLbpSpotPrice());
+    }
+
+    function _computeVolatilityFeeWithPrice(uint256 currentPrice) internal view returns (uint256) {
         if (!poolInitialized || address(pool) == address(0)) {
             return 0;
         }
@@ -439,40 +445,37 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
             return 0;
         }
 
-        uint256 currentPrice = _getLbpSpotPrice();
         if (currentPrice == 0) {
-            return 0; // Cannot compute if price is invalid
+            return 0;
         }
 
         uint256 lastPrice = volatilityCheckpoint.lastPrice;
         if (lastPrice == 0) {
-            return 0; // Invalid checkpoint
+            return 0;
         }
 
         uint256 priceChangeBP;
         if (currentPrice > lastPrice) {
             priceChangeBP = ((currentPrice - lastPrice) * BP_SCALE) / lastPrice;
         } else {
-            // Price decreased or stayed same - no volatility fee (volatility subsided)
             return 0;
         }
 
         if (priceChangeBP >= volatilityThresholdHighBP) {
             return volatilityFeeHighBP > maxVolatilityFeeBP ? maxVolatilityFeeBP : volatilityFeeHighBP;
         } else if (priceChangeBP >= volatilityThresholdLowBP) {
-            // Medium volatility: 5-10% price change since checkpoint
             return volatilityFeeMediumBP > maxVolatilityFeeBP ? maxVolatilityFeeBP : volatilityFeeMediumBP;
         } else {
-            return 0; // Base fee applies
+            return 0;
         }
     }
-    function _updateVolatilityCheckpoint() internal {
+    function _updateVolatilityCheckpoint() internal returns (uint256 currentPrice) {
         if (!poolInitialized || address(pool) == address(0)) {
-            return;
+            return 0;
         }
-        uint256 currentPrice = _getLbpSpotPrice();
+        currentPrice = _getLbpSpotPrice();
         if (currentPrice == 0) {
-            return; // Cannot update if price is invalid
+            return 0;
         }
         if (volatilityCheckpoint.lastTimestamp == 0 ||
             (block.timestamp - volatilityCheckpoint.lastTimestamp) >= volatilityWindow) {
@@ -538,6 +541,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
     function setVolatilityWindow(uint256 _windowSeconds) external onlyOwner {
         require(_windowSeconds > 0, "Window must be > 0");
         volatilityWindow = _windowSeconds;
+        emit VolatilityWindowSet(_windowSeconds);
     }
     function setVolatilityFeeParams(
         uint256 _thresholdLowBP,
@@ -550,12 +554,13 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         require(_feeMediumBP <= _maxFeeBP, "Medium fee must be <= max");
         require(_feeHighBP <= _maxFeeBP, "High fee must be <= max");
         require(_maxFeeBP <= BP_SCALE, "Max fee must be <= 100%");
-        
+
         volatilityThresholdLowBP = _thresholdLowBP;
         volatilityThresholdHighBP = _thresholdHighBP;
         volatilityFeeMediumBP = _feeMediumBP;
         volatilityFeeHighBP = _feeHighBP;
         maxVolatilityFeeBP = _maxFeeBP;
+        emit VolatilityFeeParamsSet(_thresholdLowBP, _thresholdHighBP, _feeMediumBP, _feeHighBP, _maxFeeBP);
     }
     function setPostPauseDecayWindow(
         uint256 _decayWindow,
@@ -566,10 +571,11 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         require(_step1Duration > 0, "Step 1 duration must be > 0");
         require(_step2Duration > 0, "Step 2 duration must be > 0");
         require(_step1Duration + _step2Duration < _decayWindow, "Steps must fit in window");
-        
+
         postPauseDecayWindow = _decayWindow;
         postPauseFeeStep1Duration = _step1Duration;
         postPauseFeeStep2Duration = _step2Duration;
+        emit PostPauseDecayWindowSet(_decayWindow, _step1Duration, _step2Duration);
     }
     function setPostPauseDecayFees(
         uint256 _step1Fee,
@@ -580,10 +586,11 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         require(_step2Fee <= BP_SCALE, "Step 2 fee must be <= 100%");
         require(_step3Fee <= BP_SCALE, "Step 3 fee must be <= 100%");
         require(_step1Fee >= _step2Fee && _step2Fee >= _step3Fee, "Fees must decrease");
-        
+
         postPauseFeeStep1 = _step1Fee;
         postPauseFeeStep2 = _step2Fee;
         postPauseFeeStep3 = _step3Fee;
+        emit PostPauseDecayFeesSet(_step1Fee, _step2Fee, _step3Fee);
     }
 
     function setOracle(address _oracle) external onlyOwner {
@@ -620,6 +627,7 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
         vestingFinalDuration = finalDuration;
         vestingCliffPercentBP = cliffPercentBP;
         vestingConfigured = true;
+        emit VestingScheduleConfigured(start, cliffDuration, finalDuration, cliffPercentBP);
     }
 
     // ============ FINALIZE / VESTING ============
@@ -827,12 +835,16 @@ contract SecureLBP is ReentrancyGuard, Pausable, Ownable, SecureLBPEvents, Secur
 
     // ============ ADMIN / CONFIG ============
     function setMaxContributionPerAddress(uint256 _cap) external onlyOwner {
+        if (_cap == 0) revert MaxContributionZero();
         maxContributionPerAddress = _cap;
+        emit MaxContributionPerAddressSet(_cap);
     }
 
     function rescueERC20(address erc20, address to, uint256 amount) external onlyOwner {
         if (erc20 == address(token)) revert RescueSaleToken();
+        if (to == address(0)) revert ZeroTreasury();
         SafeERC20.safeTransfer(IERC20(erc20), to, amount);
+        emit ERC20Rescued(erc20, to, amount);
     }
 
     // ============ GETTERS ============

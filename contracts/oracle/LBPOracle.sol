@@ -351,19 +351,26 @@ contract LBPOracle is LBPOracleEvents {
     }
 
     function setDeltaDivergenceThreshold(uint256 _thresholdBP) external onlyOwner {
+        require(_thresholdBP > 0 && _thresholdBP <= BP_SCALE, "invalid threshold");
         deltaDivergenceThresholdBP = _thresholdBP;
         emit AnomalyThresholdUpdated(_thresholdBP);
     }
 
     function setPriceJumpThreshold(uint256 _thresholdBP) external onlyOwner {
+        require(_thresholdBP > 0 && _thresholdBP <= BP_SCALE, "invalid threshold");
         priceJumpThresholdBP = _thresholdBP;
+        emit PriceJumpThresholdSet(_thresholdBP);
     }
 
     function setPauseDuration(uint256 _duration) external onlyOwner {
+        require(_duration > 0, "duration must be > 0");
         pauseDuration = _duration;
+        emit PauseDurationSet(_duration);
     }
 
     function setCooldown(uint256 _cooldown) external onlyOwner {
+        require(_cooldown > 0, "cooldown must be > 0");
         cooldown = _cooldown;
+        emit CooldownSet(_cooldown);
     }
 }

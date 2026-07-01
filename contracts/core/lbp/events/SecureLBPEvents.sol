@@ -29,4 +29,19 @@ abstract contract SecureLBPEvents {
         address weth,
         uint24 defaultFeeTier
     );
+    event PresaleContextConfigured(address indexed presaleManager, address indexed auction);
+    event FeeConfigured(uint256 initialFeeBP, uint256 feeDecayDuration);
+    event VestingScheduleConfigured(uint256 start, uint256 cliffDuration, uint256 finalDuration, uint256 cliffPercentBP);
+    event VolatilityWindowSet(uint256 windowSeconds);
+    event VolatilityFeeParamsSet(
+        uint256 thresholdLowBP,
+        uint256 thresholdHighBP,
+        uint256 feeMediumBP,
+        uint256 feeHighBP,
+        uint256 maxFeeBP
+    );
+    event PostPauseDecayWindowSet(uint256 decayWindow, uint256 step1Duration, uint256 step2Duration);
+    event PostPauseDecayFeesSet(uint256 step1Fee, uint256 step2Fee, uint256 step3Fee);
+    event MaxContributionPerAddressSet(uint256 cap);
+    event ERC20Rescued(address indexed token, address indexed to, uint256 amount);
 }

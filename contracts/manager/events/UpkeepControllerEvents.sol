@@ -5,4 +5,5 @@ abstract contract UpkeepControllerEvents {
     event AuctionRegistered(address indexed auction, uint256 demandCheckTime);
     event DemandCheckExecuted(address indexed auction);
     event KeeperEnabledUpdated(bool enabled);
+    event DemandCheckTimeUpdated(address indexed auction, uint256 newTime);
 }

@@ -59,7 +59,9 @@ contract UpkeepController is
     /// @inheritdoc IUpkeepController
     function updateDemandCheckTime(address auction, uint256 newTime) external override onlyOwner {
         if (!isRegistered[auction]) revert UnknownAuction();
+        if (newTime == 0) revert DemandCheckTimeZero();
         demandConfigs[auction].checkTime = newTime;
+        emit DemandCheckTimeUpdated(auction, newTime);
     }
 
     /// @inheritdoc IUpkeepController

@@ -34,6 +34,7 @@ abstract contract DutchAuctionErrors {
     error LbpStableRecipientZero();
     error TransferFailed();
     error InvalidReserveIncrease();
+    error InvalidVestingDuration();
     error BaseAlreadyInitialized();
     error NotOwner();
 }

@@ -26,6 +26,7 @@ contract PublicPresaleFactory {
         address lbp,
         address vesting
     );
+    event LbpOracleSet(address indexed oracle);
 
     error ImplementationZero();
     error InsufficientTokenBalance();
@@ -78,7 +79,7 @@ contract PublicPresaleFactory {
         saleToken.safeTransferFrom(msg.sender, auction, requiredAmount);
         uint256 balanceAfter = saleToken.balanceOf(auction);
         uint256 actualIncrease = balanceAfter - balanceBefore;
-        require(actualIncrease >= requiredAmount, "TokenTransferFailed");
+        if (actualIncrease < requiredAmount) revert TokenTransferFailed();
         emit PresaleCreated(msg.sender, manager, auction, lbp, vesting);
         presales.push(manager);
     }
@@ -94,6 +95,7 @@ contract PublicPresaleFactory {
             require(msg.sender == tx.origin, "Only initial setter can update");
         }
         lbpOracle = oracle;
+        emit LbpOracleSet(oracle);
     }
 
     /**

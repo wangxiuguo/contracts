@@ -5,6 +5,9 @@ abstract contract LBPOracleEvents {
     event PauseActivated(uint256 untilTimestamp);
     event FeeUpdated(uint256 baseFeeBP, uint256 maxFeeBP);
     event AnomalyThresholdUpdated(uint256 newThresholdBP);
+    event PriceJumpThresholdSet(uint256 newThresholdBP);
+    event PauseDurationSet(uint256 newDuration);
+    event CooldownSet(uint256 newCooldown);
     event PriceAnomalyDetected(
         uint256 deltaPriceBP,
         uint256 lbpSpot,

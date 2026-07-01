@@ -55,4 +55,5 @@ abstract contract SecureLBPErrors {
     error InvalidUniswapParams();
     error UniswapPoolCreationFailed();
     error UniswapMintFailed();
+    error MaxContributionZero();
 }

@@ -726,10 +726,12 @@ contract DutchAuction is IAuction, Ownable, ReentrancyGuard, DutchAuctionEvents,
         if (additionalReserve == 0) revert InvalidReserveIncrease();
         bonusReserve += additionalReserve;
         bonusReserveRemaining += additionalReserve;
+        emit BonusReserveUpdated(additionalReserve, bonusReserve);
     }
 
     /// @notice Updates vesting configuration that gates token unlocks during claims.
     function updateVesting(uint256 newStart, uint256 newDuration) external override onlyOwner {
+        if (newDuration == 0) revert InvalidVestingDuration();
         vestingStart = newStart;
         vestingDuration = newDuration;
         emit VestingUpdated(newStart, newDuration);
